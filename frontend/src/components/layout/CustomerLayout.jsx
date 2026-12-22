@@ -66,7 +66,7 @@ export default function CustomerLayout() {
               <div className="hidden sm:flex items-center gap-2 bg-white/8 border border-white/10 rounded-xl px-3 py-2">
                 <span className="w-2 h-2 rounded-full bg-gold" />
                 <div className="leading-none">
-                  <p className="text-[10px] uppercase tracking-wider text-white/50">Khata Balance</p>
+                  <p className="text-[10px] uppercase tracking-wider text-white/50">Udhaar Balance</p>
                   <p className="text-sm font-semibold text-gold mt-1">{formatRs(balance ?? 0)}</p>
                 </div>
               </div>
@@ -98,7 +98,7 @@ export default function CustomerLayout() {
           <div className="bg-white border border-border rounded-xl px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-gold" />
-              <span className="text-xs font-medium text-muted uppercase tracking-wider">Khata Balance</span>
+              <span className="text-xs font-medium text-muted uppercase tracking-wider">Udhaar Balance</span>
             </div>
             <span className="text-sm font-bold text-accent">{formatRs(balance ?? 0)}</span>
           </div>

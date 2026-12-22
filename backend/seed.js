@@ -7,7 +7,6 @@ import User from "./src/models/User.js";
 import KhataAccount from "./src/models/KhataAccount.js";
 import Counter from "./src/models/Counter.js";
 import MenuItem from "./src/models/MenuItem.js";
-import MessSchedule from "./src/models/MessSchedule.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.join(__dirname, ".env") });
@@ -43,36 +42,24 @@ async function seed() {
     role: "customer",
     status: "approved",
     khataActive: true,
-    messMember: true,
+    messMember: false,
     khataNumber: "KH-1042",
-    balance: 1000,
+    balance: 0, // udhaar model: 0 = no outstanding udhaar
   });
 
   const existing_account = await KhataAccount.findOne({ userId: ayesha._id });
   if (!existing_account) {
-    const sample_due_date = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     await KhataAccount.create({
       userId: ayesha._id,
       khataId: "#KH-1042",
-      initialDeposit: 1000,
-      currentBalance: ayesha.balance ?? 1000,
+      initialDeposit: 0,
+      currentBalance: 0,
       totalSpent: 0,
       totalTopUps: 0,
-      dueDate: sample_due_date,
+      dueDate: null,
     });
   }
 
-  const existing_schedule = await MessSchedule.findOne({ customerId: ayesha._id });
-  if (!existing_schedule) {
-    await MessSchedule.create({
-      customerId: ayesha._id,
-      status: "opted_in",
-      startDay: "monday",
-      pausedUntil: null,
-      note: "Seeded weekly mess plan",
-      updatedBy: admin._id,
-    });
-  }
 
   await Counter.findOneAndUpdate({ key: "khataNumber" }, { $max: { seq: 42 } }, { upsert: true });
   await Counter.findOneAndUpdate({ key: "orderNumber" }, { $max: { seq: 1000 } }, { upsert: true });

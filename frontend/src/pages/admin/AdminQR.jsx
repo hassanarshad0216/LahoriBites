@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import { api, formatRs } from "../../lib/api.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 import Card from "../../components/ui/Card.jsx";
@@ -9,8 +9,13 @@ import EmptyState from "../../components/ui/EmptyState.jsx";
 import ErrorState from "../../components/ui/ErrorState.jsx";
 
 function fmt_date(value) {
-  if (!value) return "—";
+  if (!value) return "-";
   return new Date(value).toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function items_label(items) {
+  if (!items || items.length === 0) return "-";
+  return items.map((i) => `${i.name} x${i.quantity}${i.unitPricePKR ? ` @${i.unitPricePKR}` : ""}`).join(", ");
 }
 
 export default function AdminQR() {
@@ -64,15 +69,15 @@ export default function AdminQR() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-ink">QR Transactions</h1>
-          <p className="text-sm text-muted mt-1">Verify scan-and-pay submissions. Reference IDs are checked for duplicates.</p>
+          <p className="text-sm text-muted mt-1">QR khata charges (from admin "Charge / QR" or customer scan confirmation) and any manual submissions.</p>
         </div>
-        <button onClick={load} className="text-sm text-accent font-medium hover:text-accent-hover">Refresh</button>
+        <button onClick={() => load()} className="text-sm text-accent font-medium hover:text-accent-hover">Refresh</button>
       </div>
 
       <Card padded={false}>
         <div className="px-6 py-4 border-b border-border flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
-            {["all", "pending", "verified", "rejected"].map((status) => (
+            {["all", "pending", "verified", "rejected", "cancelled"].map((status) => (
               <button key={status} onClick={() => setStatusFilter(status)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize border ${status_filter === status ? "bg-charcoal text-white border-charcoal" : "bg-white text-muted border-border hover:text-ink"}`}>
                 {status}
@@ -85,15 +90,15 @@ export default function AdminQR() {
         {error && <div className="m-6 rounded-xl border border-[#F0D2D6] bg-danger-soft px-4 py-3 text-sm text-danger flex justify-between gap-3"><span>{error}</span><button onClick={() => load()} className="underline font-semibold">Retry</button></div>}
         {error && !loading && transactions.length === 0 && <div className="p-6"><ErrorState title="Unable to load QR transactions" message={error} onRetry={() => load()} /></div>}
         {loading ? <LoadingState label="Loading QR transactions..." /> : shown.length === 0 ? (
-          <div className="p-6"><EmptyState title="No QR transactions" description="Customer submissions will appear here." /></div>
+          <div className="p-6"><EmptyState title="No QR transactions" description="QR charges and submissions will appear here." /></div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[880px]">
+            <table className="w-full text-sm min-w-[980px]">
               <thead className="bg-cream">
                 <tr className="text-left text-xs text-muted uppercase tracking-wider">
                   <th className="px-4 py-3 font-semibold">Reference</th>
                   <th className="px-4 py-3 font-semibold">Customer</th>
-                  <th className="px-4 py-3 font-semibold">Type</th>
+                  <th className="px-4 py-3 font-semibold">Items / Note</th>
                   <th className="px-4 py-3 font-semibold">Amount</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold">Date</th>
@@ -102,11 +107,20 @@ export default function AdminQR() {
               </thead>
               <tbody className="divide-y divide-border bg-white">
                 {shown.map((transaction) => (
-                  <tr key={transaction.id} className="hover:bg-cream/40">
-                    <td className="px-4 py-3 font-semibold text-ink">{transaction.referenceId}</td>
-                    <td className="px-4 py-3 text-muted">{transaction.customer?.name || "—"}</td>
-                    <td className="px-4 py-3 capitalize text-muted">{transaction.kind} · {transaction.method}</td>
-                    <td className="px-4 py-3 font-semibold text-ink">{formatRs(transaction.amountPKR)}</td>
+                  <tr key={transaction.id} className="hover:bg-cream/40 align-top">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-ink">{transaction.referenceId}</div>
+                      <div className="text-[11px] text-muted mt-0.5 capitalize">{transaction.kind} · {transaction.method}</div>
+                    </td>
+                    <td className="px-4 py-3 text-muted">
+                      <div className="text-ink font-medium">{transaction.customer?.name || "-"}</div>
+                      <div className="text-[11px]">{transaction.customer?.khataNumber ? `#${transaction.customer.khataNumber}` : ""}</div>
+                    </td>
+                    <td className="px-4 py-3 text-muted max-w-[320px]">
+                      <div className="text-xs text-ink">{items_label(transaction.items)}</div>
+                      {transaction.note && <div className="text-[11px] mt-1">{transaction.note}</div>}
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-ink whitespace-nowrap">{formatRs(transaction.amountPKR)}</td>
                     <td className="px-4 py-3"><StatusBadge status={transaction.status} /></td>
                     <td className="px-4 py-3 text-muted whitespace-nowrap">{fmt_date(transaction.createdAt)}</td>
                     <td className="px-4 py-3">

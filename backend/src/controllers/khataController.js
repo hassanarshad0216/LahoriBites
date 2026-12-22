@@ -7,14 +7,16 @@ import { nextKhataNumber } from "../models/Counter.js";
 import { clean_note, is_valid_id, parse_amount, parse_month, send_error } from "../utils/response.js";
 
 function due_status(due_date, balance) {
+  const bal = Number(balance || 0);
+  if (bal <= 0) return "clear";
   if (!due_date) return "none";
-  if (Number(balance || 0) <= 0) return "clear";
   const due = new Date(due_date);
   if (Number.isNaN(due.getTime())) return "none";
   const now = new Date();
-  if (due.getTime() < now.getTime()) return "overdue";
-  if (due.getTime() - now.getTime() <= 7 * 24 * 60 * 60 * 1000) return "due_soon";
-  return "clear";
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (due.getTime() < todayStart.getTime()) return "overdue";
+  if (due.getTime() - todayStart.getTime() <= 7 * 24 * 60 * 60 * 1000) return "due_soon";
+  return "pending";
 }
 
 function serialize_transaction(transaction) {
@@ -189,8 +191,8 @@ export async function addKhataTransaction(req, res) {
   try {
     if (!is_valid_id(req.params.id)) return send_error(res, 400, "Invalid customer id.");
     const { type, amount, note } = req.body;
-    if (!["credit", "debit", "payment"].includes(type)) {
-      return send_error(res, 400, "Type must be 'credit', 'debit', or 'payment'.");
+    if (!["debit", "credit", "payment"].includes(type)) {
+      return send_error(res, 400, "Type must be 'debit' (udhaar) or 'credit/payment' (payment received).");
     }
     const amt = parse_amount(amount, { min: 0.01, field: "Amount" });
     const clean_note_value = clean_note(note);
@@ -203,11 +205,13 @@ export async function addKhataTransaction(req, res) {
       if (user.status !== "approved") throw Object.assign(new Error("Customer is not approved."), { status: 400 });
       if (!user.khataNumber) throw Object.assign(new Error("Customer has no Khata number assigned."), { status: 400 });
 
-      const previous_balance = user.balance ?? 0;
-      if (type !== "credit" && amt > previous_balance) {
-        throw Object.assign(new Error("Amount cannot be greater than the current khata balance."), { status: 400 });
+      const previous_balance = Number(user.balance ?? 0);
+      const is_payment = type === "credit" || type === "payment";
+      if (is_payment && amt > previous_balance) {
+        throw Object.assign(new Error("Received payment cannot be greater than the outstanding udhaar."), { status: 400 });
       }
-      const new_balance = Math.round((type === "credit" ? previous_balance + amt : previous_balance - amt) * 100) / 100;
+      // Udhaar model: balance = amount owed. Debit/udhaar increases owed; payment/credit decreases owed.
+      const new_balance = Math.round((is_payment ? previous_balance - amt : previous_balance + amt) * 100) / 100;
       const account = await KhataAccount.findOne({ userId: user._id }).session(session);
 
       user.balance = new_balance;
@@ -217,8 +221,8 @@ export async function addKhataTransaction(req, res) {
         $set: { khataId: `#${user.khataNumber}`, currentBalance: new_balance, dueDate: account?.dueDate || null },
         $setOnInsert: { userId: user._id, initialDeposit: 0 },
       };
-      if (type === "credit") update.$inc = { totalTopUps: amt };
-      if (type !== "credit") update.$inc = { totalSpent: amt };
+      if (is_payment) update.$inc = { totalTopUps: amt };
+      else update.$inc = { totalSpent: amt };
       await KhataAccount.findOneAndUpdate({ userId: user._id }, update, { upsert: true, session });
 
       const [tx] = await KhataTransaction.create(

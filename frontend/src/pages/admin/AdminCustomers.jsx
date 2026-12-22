@@ -35,7 +35,8 @@ async function download_csv(customer_id, month) {
 
 function DueBadge({ due_status, due_date }) {
   if (!due_date) return <span className="text-xs text-muted">No due date</span>;
-  return <StatusBadge status={due_status} label={due_status === "overdue" ? "Overdue" : due_status === "due_soon" ? "Due soon" : "Clear"} />;
+  const labels = { overdue: "Overdue", due_soon: "Due soon", clear: "Clear", pending: "Due set", none: "No due date" };
+  return <StatusBadge status={due_status === "pending" ? "pending" : due_status} label={labels[due_status] || due_status} />;
 }
 
 function LedgerModal({ customer, onClose, onBalanceChange }) {
@@ -169,9 +170,8 @@ function LedgerModal({ customer, onClose, onBalanceChange }) {
                     onChange={(event) => setForm((prev) => ({ ...prev, type: event.target.value }))}
                     className="w-full rounded-xl border border-border px-4 py-3 text-sm text-ink bg-white outline-none focus:border-accent focus:ring-2 focus:ring-accent/10"
                   >
-                    <option value="credit">Credit (top-up)</option>
-                    <option value="debit">Debit (charge / spent)</option>
-                    <option value="payment">Payment (against balance)</option>
+                    <option value="debit">Give Udhaar (Charge)</option>
+                    <option value="credit">Receive Payment</option>
                   </select>
                 </label>
                 <Input label="Amount (Rs.)" type="number" min="1" step="1" placeholder="e.g. 500" value={form.amount} onChange={(event) => setForm((prev) => ({ ...prev, amount: event.target.value }))} />
@@ -186,7 +186,7 @@ function LedgerModal({ customer, onClose, onBalanceChange }) {
                   />
                 </label>
                 <Button type="submit" className="w-full" disabled={saving || !khata_number}>
-                  {saving ? "Saving..." : "Record transaction"}
+                  {saving ? "Saving..." : form.type === "debit" ? "Give Udhaar" : "Receive Payment"}
                 </Button>
                 {!khata_number && <p className="text-xs text-muted">Approve the customer to assign a Khata number first.</p>}
               </form>
@@ -220,7 +220,7 @@ function LedgerModal({ customer, onClose, onBalanceChange }) {
                             <StatusBadge status={transaction.type} label={transaction.type} />
                           </td>
                           <td className={`px-3 py-3 font-medium whitespace-nowrap ${transaction.type === "credit" ? "text-success" : "text-danger"}`}>
-                            {transaction.type === "credit" ? "+" : "-"}{formatRs(transaction.amount)}
+                            {transaction.type === "credit" ? "-" : "+"}{formatRs(transaction.amount)}
                           </td>
                           <td className="px-3 py-3 text-muted whitespace-nowrap">{formatRs(transaction.previousBalance)}</td>
                           <td className="px-3 py-3 text-ink whitespace-nowrap">{formatRs(transaction.newBalance)}</td>
@@ -243,6 +243,133 @@ function LedgerModal({ customer, onClose, onBalanceChange }) {
   );
 }
 
+
+function QrChargeModal({ customer, onClose, onCharged }) {
+  const [qrDataUrl, setQrDataUrl] = useState("");
+  const [loadingQr, setLoadingQr] = useState(false);
+  const [qrError, setQrError] = useState("");
+  const [qrPayload, setQrPayload] = useState(null);
+  const [form, setForm] = useState({ amountPKR: "", note: "", itemsText: "" });
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [result, setResult] = useState(null);
+
+  const parseItemsText = (textVal) => {
+    return textVal.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+      const m = line.match(/^(.+?)\s+x\s*(\d+)(?:\s*@\s*(\d+(?:\.\d+)?))?$/i) || line.match(/^(.+?)\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?$/);
+      if (m) return { name: m[1].trim(), quantity: Number(m[2]), unitPricePKR: m[3] ? Number(m[3]) : 0 };
+      return { name: line, quantity: 1, unitPricePKR: 0 };
+    });
+  };
+
+  const parsedItems = parseItemsText(form.itemsText);
+  const parsedAmount = Number(form.amountPKR);
+  const amountReady = Number.isFinite(parsedAmount) && parsedAmount > 0;
+
+  useEffect(() => {
+    let mounted = true;
+    const timer = setTimeout(async () => {
+      if (!amountReady) {
+        if (mounted) { setQrDataUrl(""); setQrPayload(null); setQrError(""); setLoadingQr(false); }
+        return;
+      }
+      setLoadingQr(true);
+      setQrError("");
+      try {
+        const res = await api(`/admin/qr/token/${customer.id}`, {
+          method: "POST",
+          body: JSON.stringify({ amountPKR: parsedAmount, note: form.note.trim(), items: parsedItems, kind: parsedItems.length ? "order" : "charge" }),
+        });
+        const QRCode = (await import("qrcode")).default;
+        const url = await QRCode.toDataURL(res.token, { width: 280, margin: 1, color: { dark: "#141414", light: "#FFFFFF" } });
+        if (mounted) { setQrDataUrl(url); setQrPayload(res.payload); }
+      } catch (err) {
+        if (mounted) { setQrError(err.message || "Unable to generate QR code."); setQrDataUrl(""); setQrPayload(null); }
+      } finally {
+        if (mounted) setLoadingQr(false);
+      }
+    }, 350);
+    return () => { mounted = false; clearTimeout(timer); };
+  }, [customer.id, form.amountPKR, form.note, form.itemsText, amountReady]);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setFormError("");
+    setResult(null);
+    if (!amountReady) { setFormError("Enter a valid amount greater than 0."); return; }
+    setSaving(true);
+    try {
+      const res = await api(`/admin/qr/charge/${customer.id}`, {
+        method: "POST",
+        body: JSON.stringify({ amountPKR: parsedAmount, note: form.note.trim(), items: parsedItems, kind: parsedItems.length ? "order" : "charge" }),
+      });
+      setResult(res);
+      onCharged(customer.id, res.balance, res.transaction);
+      setForm({ amountPKR: "", note: "", itemsText: "" });
+      setQrDataUrl(""); setQrPayload(null);
+    } catch (err) {
+      setFormError(err.message || "Unable to charge khata.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open={true} title="QR Khata Charge" onClose={onClose} width="max-w-5xl">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-4">
+          <div className="bg-cream border border-border rounded-xl p-4">
+            <p className="text-sm font-semibold text-ink">{customer.name}</p>
+            <p className="text-xs text-muted mt-1">{customer.email} {customer.phone ? `· ${customer.phone}` : ""}</p>
+            <p className="text-xs text-muted mt-1">Khata #: <span className="font-medium text-ink">{customer.khataNumber ? `#${customer.khataNumber}` : "Not assigned"}</span></p>
+            <p className="text-sm mt-2">Balance: <span className="font-bold text-ink">{formatRs(customer.balance ?? 0)}</span></p>
+          </div>
+          <div className="border border-border rounded-xl p-4 bg-white">
+            <h4 className="text-sm font-semibold text-ink">Bill details (QR updates live)</h4>
+            <p className="text-xs text-muted mt-1">Type the amount and details. The QR updates automatically for the customer to scan.</p>
+            <form onSubmit={submit} className="mt-4 space-y-4">
+              {formError && <div className="rounded-lg border border-[#F0D2D6] bg-danger-soft px-3 py-2 text-xs text-danger">{formError}</div>}
+              {result && <div className="rounded-lg border border-[#CBE6D9] bg-success-soft px-3 py-2 text-xs text-success">{result.message} New balance: {formatRs(result.balance)} (Ref: {result.transaction?.referenceId})</div>}
+              <Input label="Bill amount (Rs.)" type="number" min="1" step="1" placeholder="e.g. 850" value={form.amountPKR} onChange={(e) => setForm((p) => ({ ...p, amountPKR: e.target.value }))} />
+              <label className="block">
+                <span className="block text-sm font-medium text-ink mb-1.5">Items / what was ordered (optional)</span>
+                <textarea rows={4} value={form.itemsText} onChange={(e) => setForm((p) => ({ ...p, itemsText: e.target.value }))}
+                  placeholder={"One per line, e.g.\nChicken Karahi x1 @850\nNaan x2 @60"}
+                  className="w-full rounded-xl border border-border px-4 py-3 text-sm text-ink bg-white placeholder:text-[#A8A29A] outline-none focus:border-accent focus:ring-2 focus:ring-accent/10 resize-none" />
+                <span className="mt-1 block text-[11px] text-muted">Format: Name xQty @UnitPrice (price optional).</span>
+              </label>
+              <Input label="Note (optional)" placeholder="e.g. Dine-in order" value={form.note} onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))} />
+              <Button type="submit" className="w-full" disabled={saving}>{saving ? "Saving..." : "Give Udhaar now (admin)"}</Button>
+              <p className="text-[11px] text-muted">"Give Udhaar now" adds this amount to the customer's outstanding udhaar immediately. Or let the customer scan the QR and confirm on their phone.</p>
+            </form>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div className="border border-border rounded-xl p-4 bg-white flex flex-col items-center">
+            <p className="text-sm font-semibold text-ink mb-1">Customer scan QR</p>
+            <p className="text-xs text-muted mb-4 text-center">Show this QR to the customer. It contains the amount & details below. Customer scans and confirms to add this as udhaar on their khata.</p>
+            {!amountReady ? (
+              <div className="w-[260px] h-[260px] rounded-lg border border-dashed border-border bg-cream flex items-center justify-center text-center px-4">
+                <p className="text-sm text-muted">Enter bill amount to generate QR</p>
+              </div>
+            ) : loadingQr ? <LoadingState label="Generating QR..." /> : qrError ? <p className="text-sm text-danger">{qrError}</p> : (
+              <img src={qrDataUrl} alt="Khata charge QR" className="w-[260px] h-[260px] rounded-lg border border-border bg-white" />
+            )}
+            <div className="w-full mt-4 rounded-lg bg-cream border border-border p-3 text-sm">
+              <div className="flex justify-between"><span className="text-muted">Amount</span><span className="font-bold text-accent">{amountReady ? formatRs(parsedAmount) : "-"}</span></div>
+              {parsedItems.length > 0 && <div className="mt-2"><span className="text-muted text-xs">Items</span><p className="text-ink text-xs mt-1">{parsedItems.map((i) => `${i.name} x${i.quantity}${i.unitPricePKR ? ` @${i.unitPricePKR}` : ""}`).join(", ")}</p></div>}
+              {form.note.trim() && <div className="mt-2"><span className="text-muted text-xs">Note</span><p className="text-ink text-xs mt-1">{form.note.trim()}</p></div>}
+              {qrPayload?.ref && <div className="mt-2 text-[11px] text-muted">Ref: {qrPayload.ref}</div>}
+            </div>
+            <p className="text-[11px] text-muted mt-3 text-center">QR includes this fixed amount/details (signed). Customer can only confirm; confirming adds it to their outstanding udhaar.</p>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function AdminCustomers({ defaultFilter = "all" }) {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -255,6 +382,7 @@ export default function AdminCustomers({ defaultFilter = "all" }) {
   const [export_customer_id, setExportCustomerId] = useState("");
   const [export_month, setExportMonth] = useState(current_month());
   const [export_error, setExportError] = useState("");
+  const [qr_customer, setQrCustomer] = useState(null);
 
   const load = async () => {
     setLoading(true);
@@ -299,6 +427,10 @@ export default function AdminCustomers({ defaultFilter = "all" }) {
   };
 
   const on_balance_change = (id, balance) => {
+    setCustomers((prev) => prev.map((customer) => (customer.id === id ? { ...customer, balance } : customer)));
+  };
+
+  const on_qr_charged = (id, balance) => {
     setCustomers((prev) => prev.map((customer) => (customer.id === id ? { ...customer, balance } : customer)));
   };
 
@@ -429,6 +561,7 @@ export default function AdminCustomers({ defaultFilter = "all" }) {
                         )}
                         {customer.status === "approved" && (
                           <>
+                            <Button size="sm" onClick={() => setQrCustomer(customer)}>Charge / QR</Button>
                             <Button size="sm" variant="secondary" onClick={() => setLedgerCustomer(customer)}>Ledger</Button>
                             <Button size="sm" variant="ghost" onClick={() => update_status(customer.id, "rejected")} disabled={action_id === customer.id}>
                               Reject
@@ -455,6 +588,13 @@ export default function AdminCustomers({ defaultFilter = "all" }) {
           customer={ledger_customer}
           onClose={() => setLedgerCustomer(null)}
           onBalanceChange={on_balance_change}
+        />
+      )}
+      {qr_customer && (
+        <QrChargeModal
+          customer={qr_customer}
+          onClose={() => setQrCustomer(null)}
+          onCharged={on_qr_charged}
         />
       )}
     </div>

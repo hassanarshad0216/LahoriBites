@@ -1,15 +1,14 @@
-import { Router } from "express";
+﻿import { Router } from "express";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { getMyMess, updateMyMess, skipMessMeal, unskipMessMeal, listMyMealSkips } from "../controllers/messController.js";
+import { getMyMess, submitMessRequest, cancelMyMessRequest, getMessMenu } from "../controllers/messController.js";
 
 const router = Router();
 
 router.use(requireAuth, requireRole("customer"));
 
+router.get("/menu", getMessMenu);
 router.get("/me", getMyMess);
-router.get("/skips", listMyMealSkips);
-router.post("/schedule", updateMyMess);
-router.post("/skip", skipMessMeal);
-router.delete("/skip/:date", unskipMessMeal);
+router.post("/request", submitMessRequest);
+router.post("/cancel", cancelMyMessRequest);
 
 export default router;

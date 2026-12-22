@@ -8,7 +8,7 @@ import StatusBadge from "../../components/ui/StatusBadge.jsx";
 import LoadingState from "../../components/ui/LoadingState.jsx";
 import EmptyState from "../../components/ui/EmptyState.jsx";
 
-const blank = { name: "", category: "Main Course", pricePKR: "", description: "", available: true, dailyAvailable: true, isMessItem: false };
+const blank = { name: "", category: "Main Course", pricePKR: "", costPricePKR: "", description: "", available: true, dailyAvailable: true, isMessItem: false };
 
 export default function AdminMenu({ mode = "menu" }) {
   const [items, setItems] = useState([]);
@@ -49,8 +49,8 @@ export default function AdminMenu({ mode = "menu" }) {
   const openEdit = (item) => {
     setEditing(item);
     setForm(item ? {
-      name: item.name, category: item.category, pricePKR: String(item.pricePKR), description: item.description,
-      available: item.available, dailyAvailable: item.dailyAvailable, isMessItem: item.isMessItem,
+      name: item.name, category: item.category, pricePKR: String(item.pricePKR ?? ""), costPricePKR: String(item.costPricePKR ?? 0),
+      description: item.description || "", available: item.available, dailyAvailable: item.dailyAvailable, isMessItem: item.isMessItem,
     } : { ...blank });
     setFormError("");
   };
@@ -78,11 +78,13 @@ export default function AdminMenu({ mode = "menu" }) {
     e.preventDefault();
     setFormError("");
     const price = Number(form.pricePKR);
+    const cost = Number(form.costPricePKR === "" ? 0 : form.costPricePKR);
     if (!form.name.trim()) { setFormError("Name is required."); return; }
     if (!Number.isFinite(price) || price < 0) { setFormError("Price must be 0 or greater."); return; }
+    if (!Number.isFinite(cost) || cost < 0) { setFormError("Cost price must be 0 or greater."); return; }
     setSaving(true);
     try {
-      const payload = { ...form, pricePKR: price };
+      const payload = { ...form, pricePKR: price, costPricePKR: cost };
       if (editing) {
         const res = await api(`/menu/${editing.id}`, { method: "PATCH", body: JSON.stringify(payload) });
         setItems((prev) => prev.map((i) => (i.id === editing.id ? res.item : i)));
@@ -98,13 +100,18 @@ export default function AdminMenu({ mode = "menu" }) {
     }
   };
 
+  const previewPrice = Number(form.pricePKR || 0);
+  const previewCost = Number(form.costPricePKR || 0);
+  const previewProfit = Math.round((previewPrice - previewCost) * 100) / 100;
+  const previewMargin = previewPrice > 0 ? Math.round(((previewPrice - previewCost) / previewPrice) * 10000) / 100 : 0;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-ink">{mode === "availability" ? "Daily Availability" : "Menu Management"}</h1>
           <p className="text-sm text-muted mt-1">
-            {mode === "availability" ? "Control which items are available today." : "Create and manage Lahori Bites menu items and prices."}
+            {mode === "availability" ? "Control which items are available today." : "Create and manage Lahori Bites menu items, prices, cost and profit margin."}
           </p>
         </div>
         {mode === "menu" && <Button onClick={() => openEdit(null)}>+ Add item</Button>}
@@ -134,12 +141,15 @@ export default function AdminMenu({ mode = "menu" }) {
           <EmptyState title="No menu items" description="Add a menu item or change your filters." actionLabel={mode === "menu" ? "Add item" : undefined} onAction={mode === "menu" ? () => openEdit(null) : undefined} />
         ) : (
           <div className="overflow-x-auto border border-border rounded-xl">
-            <table className="w-full text-sm min-w-[860px]">
+            <table className="w-full text-sm min-w-[980px]">
               <thead className="bg-cream">
                 <tr className="text-left text-xs text-muted uppercase tracking-wider">
                   <th className="px-4 py-3 font-semibold">Item</th>
                   <th className="px-4 py-3 font-semibold">Category</th>
-                  <th className="px-4 py-3 font-semibold">Price</th>
+                  <th className="px-4 py-3 font-semibold">Sale Price</th>
+                  <th className="px-4 py-3 font-semibold">Cost</th>
+                  <th className="px-4 py-3 font-semibold">Profit</th>
+                  <th className="px-4 py-3 font-semibold">Margin</th>
                   <th className="px-4 py-3 font-semibold">Available</th>
                   <th className="px-4 py-3 font-semibold">Today</th>
                   <th className="px-4 py-3 font-semibold">Mess</th>
@@ -147,7 +157,10 @@ export default function AdminMenu({ mode = "menu" }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border bg-white">
-                {shown.map((i) => (
+                {shown.map((i) => {
+                  const profit = i.profitPKR ?? (Number(i.pricePKR || 0) - Number(i.costPricePKR || 0));
+                  const margin = i.marginPercent ?? (Number(i.pricePKR) > 0 ? ((Number(i.pricePKR) - Number(i.costPricePKR || 0)) / Number(i.pricePKR)) * 100 : 0);
+                  return (
                   <tr key={i.id} className="hover:bg-cream/40">
                     <td className="px-4 py-3">
                       <div className="font-medium text-ink">{i.name}</div>
@@ -155,6 +168,9 @@ export default function AdminMenu({ mode = "menu" }) {
                     </td>
                     <td className="px-4 py-3 text-muted">{i.category}</td>
                     <td className="px-4 py-3 font-semibold text-ink">{formatRs(i.pricePKR)}</td>
+                    <td className="px-4 py-3 text-muted">{formatRs(i.costPricePKR || 0)}</td>
+                    <td className={`px-4 py-3 font-semibold ${profit >= 0 ? "text-success" : "text-danger"}`}>{formatRs(profit)}</td>
+                    <td className={`px-4 py-3 font-semibold ${margin >= 0 ? "text-success" : "text-danger"}`}>{Number(margin).toFixed(1)}%</td>
                     <td className="px-4 py-3"><StatusBadge status={i.available ? "active" : "inactive"} label={i.available ? "Yes" : "No"} /></td>
                     <td className="px-4 py-3">
                       <button onClick={() => toggle(i, "dailyAvailable")} className="shrink-0">
@@ -176,7 +192,8 @@ export default function AdminMenu({ mode = "menu" }) {
                       </td>
                     )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -190,7 +207,15 @@ export default function AdminMenu({ mode = "menu" }) {
             <Input label="Item name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Chicken Karahi" />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input label="Category" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} placeholder="Main Course" />
-              <Input label="Price (Rs.)" type="number" min="0" value={form.pricePKR} onChange={(e) => setForm((f) => ({ ...f, pricePKR: e.target.value }))} placeholder="0" />
+              <Input label="Sale Price (Rs.)" type="number" min="0" value={form.pricePKR} onChange={(e) => setForm((f) => ({ ...f, pricePKR: e.target.value }))} placeholder="0" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Input label="Cost Price (Rs.)" type="number" min="0" value={form.costPricePKR} onChange={(e) => setForm((f) => ({ ...f, costPricePKR: e.target.value }))} placeholder="0" />
+              <div className="rounded-xl border border-border bg-cream/50 px-4 py-3">
+                <p className="text-xs text-muted">Profit / Margin (auto)</p>
+                <p className={`text-sm font-semibold mt-1 ${previewProfit >= 0 ? "text-success" : "text-danger"}`}>{formatRs(previewProfit)} ({previewMargin.toFixed(1)}%)</p>
+                <p className="text-[11px] text-muted mt-1">Admin-only. Customers never see cost/margin.</p>
+              </div>
             </div>
             <label className="block">
               <span className="block text-sm font-medium text-ink mb-1.5">Description</span>

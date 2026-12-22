@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+﻿import { Navigate, Route, Routes } from "react-router-dom";
 import { ProtectedRoute, PublicOnlyRoute } from "./components/layout/RouteGuards.jsx";
 import AdminLayout from "./components/layout/AdminLayout.jsx";
 import CustomerLayout from "./components/layout/CustomerLayout.jsx";
@@ -14,6 +14,8 @@ import CustomerMenu from "./pages/customer/CustomerMenu.jsx";
 import CustomerOrders from "./pages/customer/CustomerOrders.jsx";
 import AdminQR from "./pages/admin/AdminQR.jsx";
 import AdminMess from "./pages/admin/AdminMess.jsx";
+import AdminTopups from "./pages/admin/AdminTopups.jsx";
+import AdminEasypaisa from "./pages/admin/AdminEasypaisa.jsx";
 import CustomerQR from "./pages/customer/CustomerQR.jsx";
 import CustomerMess from "./pages/customer/CustomerMess.jsx";
 import PlaceholderPage from "./components/ui/PlaceholderPage.jsx";
@@ -37,12 +39,13 @@ export default function App() {
           <Route path="customers" element={<AdminCustomers key="all" />} />
           <Route path="registrations" element={<AdminCustomers key="pending" defaultFilter="pending" />} />
           <Route path="khata" element={<AdminCustomers key="approved" defaultFilter="approved" />} />
+          <Route path="topups" element={<AdminTopups />} />
           <Route path="qr" element={<AdminQR />} />
           <Route path="menu" element={<AdminMenu key="menu" mode="menu" />} />
           <Route path="availability" element={<AdminMenu key="availability" mode="availability" />} />
           <Route path="mess" element={<AdminMess />} />
           <Route path="billing" element={<AdminPOS />} />
-          <Route path="easypaisa" element={<PlaceholderPage title="Easypaisa Payments" description="Review and confirm Easypaisa payments." />} />
+          <Route path="easypaisa" element={<AdminEasypaisa />} />
           <Route path="sales" element={<PlaceholderPage title="Sales & Profit" description="Admin-only sales, cost, and profit reports." />} />
           <Route path="expenses" element={<PlaceholderPage title="Expenses" description="Track restaurant operating expenses." />} />
           <Route path="inventory" element={<PlaceholderPage title="Inventory" description="Monitor stock levels and inventory movements." />} />

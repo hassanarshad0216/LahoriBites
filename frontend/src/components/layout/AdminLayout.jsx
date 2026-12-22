@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+﻿import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { LogoMark } from "../ui/LogoMark.jsx";
 
@@ -7,6 +7,7 @@ const navItems = [
   { to: "/admin/customers", label: "Customers", icon: "users" },
   { to: "/admin/registrations", label: "Registration Requests", icon: "inbox" },
   { to: "/admin/khata", label: "Khata Management", icon: "wallet" },
+  { to: "/admin/topups", label: "Top-up Requests", icon: "topup" },
   { to: "/admin/qr", label: "QR Transactions", icon: "qr" },
   { to: "/admin/menu", label: "Menu Management", icon: "menu" },
   { to: "/admin/availability", label: "Daily Availability", icon: "calendar" },
@@ -26,6 +27,7 @@ function Icon({ name }) {
     users: <svg {...common}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>,
     inbox: <svg {...common}><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/></svg>,
     wallet: <svg {...common}><path d="M21 12V7.5A2.5 2.5 0 0 0 18.5 5h-13A2.5 2.5 0 0 0 3 7.5v9A2.5 2.5 0 0 0 5.5 19h13a2.5 2.5 0 0 0 2.5-2.5V15"/><path d="M16 12h6v4h-6a2 2 0 1 1 0-4Z"/></svg>,
+    topup: <svg {...common}><path d="M12 5v14M5 12h14"/><circle cx="12" cy="12" r="9"/></svg>,
     qr: <svg {...common}><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM17 17h4v4h-4zM21 14v1M14 21h1"/></svg>,
     menu: <svg {...common}><path d="M4 3h16v18l-2-1-2 1-2-1-2 1-2-1-2 1-2-1-2 1V3Z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>,
     calendar: <svg {...common}><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>,

@@ -125,9 +125,9 @@ export async function createOrder(req, res) {
         if (customer.status !== "approved") throw Object.assign(new Error("Only approved customers can use khata."), { status: 400 });
         if (!customer.khataNumber) throw Object.assign(new Error("Customer has no khata account assigned."), { status: 400 });
 
-        const previous_balance = customer.balance ?? 0;
-        if (grand_total > previous_balance) throw Object.assign(new Error("Insufficient khata balance."), { status: 400 });
-        const new_balance = Math.round((previous_balance - grand_total) * 100) / 100;
+        // Udhaar model: balance = amount owed. Khata order adds to owed.
+        const previous_balance = Number(customer.balance ?? 0);
+        const new_balance = Math.round((previous_balance + grand_total) * 100) / 100;
         const account = await KhataAccount.findOne({ userId: customer._id }).session(session);
 
         customer.balance = new_balance;
@@ -136,7 +136,7 @@ export async function createOrder(req, res) {
         await KhataAccount.findOneAndUpdate(
           { userId: customer._id },
           {
-            $set: { khataId: `#${customer.khataNumber}`, currentBalance: new_balance },
+            $set: { khataId: `#${customer.khataNumber}`, currentBalance: new_balance, dueDate: account?.dueDate || null },
             $inc: { totalSpent: grand_total },
             $setOnInsert: { userId: customer._id, initialDeposit: 0, totalTopUps: 0 },
           },
@@ -152,7 +152,7 @@ export async function createOrder(req, res) {
             newBalance: new_balance,
             balanceAfter: new_balance,
             dueDate: account?.dueDate || null,
-            note: "Order payment",
+            note: "Order on udhaar",
             createdBy: req.user._id,
           }],
           { session }
@@ -162,7 +162,7 @@ export async function createOrder(req, res) {
 
       const order_number = await nextOrderNumber(session);
       if (khata_tx) {
-        khata_tx.note = `Order ${order_number} payment`;
+        khata_tx.note = `Order ${order_number} on udhaar`;
         await khata_tx.save({ session });
       }
 
@@ -266,14 +266,16 @@ export async function updateOrderStatus(req, res) {
           const customer = await User.findById(order.customerId).session(session);
           if (!customer) throw Object.assign(new Error("Customer not found."), { status: 404 });
           const account = await KhataAccount.findOne({ userId: customer._id }).session(session);
-          const previous_balance = customer.balance ?? 0;
-          const new_balance = Math.round((previous_balance + tx.amount) * 100) / 100;
-          customer.balance = new_balance;
+          // Udhaar model reversal: cancelling an udhaar order reduces amount owed.
+          const previous_balance = Number(customer.balance ?? 0);
+          const new_balance = Math.round((previous_balance - tx.amount) * 100) / 100;
+          const safe_new_balance = Math.max(0, new_balance);
+          customer.balance = safe_new_balance;
           await customer.save({ session });
           await KhataAccount.findOneAndUpdate(
             { userId: customer._id },
             {
-              $set: { khataId: `#${customer.khataNumber}`, currentBalance: new_balance, dueDate: account?.dueDate || null },
+              $set: { khataId: `#${customer.khataNumber}`, currentBalance: safe_new_balance, dueDate: account?.dueDate || null },
               $inc: { totalSpent: -tx.amount },
               $setOnInsert: { userId: customer._id, initialDeposit: 0, totalTopUps: 0 },
             },
@@ -285,8 +287,8 @@ export async function updateOrderStatus(req, res) {
               type: "credit",
               amount: tx.amount,
               previousBalance: previous_balance,
-              newBalance: new_balance,
-              balanceAfter: new_balance,
+              newBalance: safe_new_balance,
+              balanceAfter: safe_new_balance,
               dueDate: account?.dueDate || null,
               note: `REVERSAL - Order ${order.orderNumber} cancelled`,
               createdBy: req.user._id,
